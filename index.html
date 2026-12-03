@@ -994,14 +994,22 @@ function buildInnerTex(thc, H){
   ctx.fillStyle = st.innerColor==='black' ? '#2a251f' : '#9c9690';
   const f = 1.026*1.1;   /* 內側刻字大小(原 1.026,放大 10%) */
   const fam = fontOf(st.innerFont).family;
-  const gap = f*engraveGapEm(fam)*S;   /* 字距 0.0625em(約 5px/80px) */
   const chars = Array.from(st.innerText);
   ctx.textAlign='left';
-  const ws = chars.map(c=>{ ctx.font = engraveFontOf(f*S, c, fam); return ctx.measureText(c).width; });
-  const total = ws.reduce((a,b)=>a+b,0) + gap*Math.max(0,chars.length-1);
+  let fs = f, gap = fs*engraveGapEm(fam)*S;   /* 字距 0.0625em(約 5px/80px) */
+  let ws = chars.map(c=>{ ctx.font = engraveFontOf(fs*S, c, fam); return ctx.measureText(c).width; });
+  let total = ws.reduce((a,b)=>a+b,0) + gap*Math.max(0,chars.length-1);
+  /* 文字過長時等比縮小(字距同比),讓整句落在戒指內側正面可見的弧段內,不被戒指側邊擋住 */
+  const maxTotal = C*S*0.33;
+  if(total > maxTotal){
+    const k = Math.max(0.35, maxTotal/total);
+    fs = f*k; gap = fs*engraveGapEm(fam)*S;
+    ws = chars.map(c=>{ ctx.font = engraveFontOf(fs*S, c, fam); return ctx.measureText(c).width; });
+    total = ws.reduce((a,b)=>a+b,0) + gap*Math.max(0,chars.length-1);
+  }
   let u = (thc/(Math.PI*2)) % 1; if(u<0) u+=1;
   let x = (1-u)*C*S - total/2;
-  chars.forEach((c,i)=>{ ctx.font = engraveFontOf(f*S, c, fam); ctx.fillText(c, x, H/2*S); x += ws[i] + gap; });
+  chars.forEach((c,i)=>{ ctx.font = engraveFontOf(fs*S, c, fam); ctx.fillText(c, x, H/2*S); x += ws[i] + gap; });
   const t=new THREE.CanvasTexture(cv);
   t.wrapS=THREE.RepeatWrapping; t.repeat.x=-1;
   t.anisotropy=renderer.capabilities.getMaxAnisotropy();
