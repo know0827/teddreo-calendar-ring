@@ -505,7 +505,39 @@ function ssGet(k){ try{ return sessionStorage.getItem(k) || ''; }catch(e){ retur
 function ssSet(k,v){ try{ sessionStorage.setItem(k,v); }catch(e){} }
 function ssDel(k){ try{ sessionStorage.removeItem(k); }catch(e){} }
 function getCustomerLineUid(){ return ssGet('teddreo_line_uid'); }
+/* ---------- 嵌入模式(MeepShop 用 iframe 顯示本頁時) ----------
+   LINE 登入頁無法放在 iframe 裡,所以改開新視窗:先把目前的設計交給新視窗,
+   新視窗再去登入 LINE,登入後沿用原本的流程還原設計並送出。直接開啟本頁時流程不變。 */
+const IS_EMBEDDED = window.self !== window.top;
+const LINE_POPUP_HASH = '#line-login';
+let lineLoginWin = null;
+function startLineLoginInNewWindow(){
+  lineLoginWin = window.open(location.origin + location.pathname + LINE_POPUP_HASH, '_blank');
+  if(!lineLoginWin){
+    setSubmitStatus('瀏覽器擋下了 LINE 登入視窗，請允許彈出視窗後再按一次，或改用下方「一鍵複製並前往 LINE」。','error');
+    return;
+  }
+  setSubmitStatus('已在新視窗開啟 LINE 登入，請在新視窗完成登入與送出。', null);
+}
+window.addEventListener('message', e=>{
+  if(e.origin !== location.origin || !lineLoginWin || e.source !== lineLoginWin || !e.data) return;
+  if(e.data.type === 'teddreo-login-ready') lineLoginWin.postMessage({type:'teddreo-design', design:JSON.stringify(st)}, location.origin);
+  if(e.data.type === 'teddreo-submitted') setSubmitStatus('已成功送出設計圖與訂單資訊，我們會盡快與您聯繫，謝謝！','ok');
+});
+(function initLineLoginWindow(){
+  if(IS_EMBEDDED || !window.opener || location.hash !== LINE_POPUP_HASH) return;
+  history.replaceState({}, '', location.pathname);
+  const onDesign = e=>{
+    if(e.origin !== location.origin || e.source !== window.opener || !e.data || e.data.type !== 'teddreo-design') return;
+    window.removeEventListener('message', onDesign);
+    try{ Object.assign(st, JSON.parse(e.data.design)); }catch(err){ return; }
+    startLineLogin();
+  };
+  window.addEventListener('message', onDesign);
+  window.opener.postMessage({type:'teddreo-login-ready'}, location.origin);
+})();
 function startLineLogin(){
+  if(IS_EMBEDDED){ startLineLoginInNewWindow(); return; }
   ssSet('teddreo_design_backup', JSON.stringify(st));
   ssSet('teddreo_auto_submit_after_login', '1');
   const returnUrl = location.origin + location.pathname;
@@ -740,7 +772,7 @@ function submitOrLoginThenSend(){
   if(!st.customerPhone.trim()){ setSubmitStatus('請先填寫電話(需與訂單收件人相符)後再送出','error'); document.getElementById('customerPhoneInput').focus(); return; }
   if(!requireRingSize()) return;
   if(getCustomerLineUid()) submitDesignByLine();
-  else { setSubmitStatus('正在為您導向 LINE 登入，請稍候...', null); startLineLogin(); }
+  else { if(!IS_EMBEDDED) setSubmitStatus('正在為您導向 LINE 登入，請稍候...', null); startLineLogin(); }
 }
 async function submitDesignByLine(){
   if(window.__isSubmittingDesign) return;
@@ -775,6 +807,7 @@ async function submitDesignByLine(){
     const result = await res.json().catch(()=>({}));
     if(!res.ok || !result.ok) throw new Error(result.error || ('status '+res.status));
     setSubmitStatus('已成功送出設計圖與訂單資訊，我們會盡快與您聯繫，謝謝！','ok');
+    try{ if(window.opener) window.opener.postMessage({type:'teddreo-submitted'}, location.origin); }catch(e){}
   }catch(err){
     console.error('submitDesignByLine failed:', err);
     setSubmitStatus('送出時發生錯誤，請稍後再試一次，或改用下方「一鍵複製並前往 LINE」回報訂單。','error');
